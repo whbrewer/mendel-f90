@@ -1,8 +1,7 @@
 # Mendel's Accountant
 
 Mendel's Accountant (MENDEL) is an advanced numerical simulation program
-for modeling genetic change over time. It was developed collaboratively
-by Sanford, Baumgardner, Brewer, Gibson, and ReMine.
+for modeling genetic change over time.
 
 ## Installation
 
