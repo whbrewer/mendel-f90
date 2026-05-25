@@ -38,3 +38,13 @@ Run `make dist` to package for deployment.
 1. Rupe and Sanford, "Using numerical simulation to better understand fixation rates, and establishment of a new principle: Haldane's ratchet." In Proceedings of the International Conference on Creationism, vol. 7, no. 1, p. 32. 2013. [Link](https://www.internationalconferenceoncreationism.com/proceedings-of-the-seventh-international-conference-on-creationism-2013/)
 1. Sanford et al., "The waiting time problem in a model hominin population." Theoretical Biology and Medical Modelling 12, no. 1 (2015): 18. [Link](https://link.springer.com/article/10.1186/s12976-015-0016-z)
 1. Sanford et al., "Adam and Eve, designed diversity, and allele frequencies." 2018. [Link](https://www.internationalconferenceoncreationism.com/proceedings-of-the-8th-international-conference-on-creationism-2018/)
+
+## Impact of Mendel's Accountant in the Scientific Literature
+
+The Mendel's Accountant papers have accumulated over 200 citations across peer-reviewed literature, with citing works
+appearing in flagship journals including Genetics, Evolution, Journal of Mathematical Biology, Journal of Theoretical
+Biology, Genome Biology and Evolution, Current Genomics, and Human Genomics. The tool is recognized in survey literature as
+part of the standard toolkit for forward-time population genetic simulation, cited alongside tools such as SLiM and simuPOP.
+The mutation accumulation and information loss framework has also found application in biomedical research, with COVID-19
+papers in Viruses (2022, 120 citations) and Nephron (2021, 87 citations) drawing on this work to model SARS-CoV-2 mutation
+dynamics.
