@@ -46,5 +46,5 @@ appearing in flagship journals including Genetics, Evolution, Journal of Mathema
 Biology, Genome Biology and Evolution, Current Genomics, and Human Genomics. The tool is recognized in survey literature as
 part of the standard toolkit for forward-time population genetic simulation, cited alongside tools such as SLiM and simuPOP.
 The mutation accumulation and information loss framework has also found application in biomedical research, with COVID-19
-papers in Viruses (2022, 120 citations) and Nephron (2021, 87 citations) drawing on this work to model SARS-CoV-2 mutation
+papers in Viruses and Nephron drawing on this work to model SARS-CoV-2 mutation
 dynamics.
