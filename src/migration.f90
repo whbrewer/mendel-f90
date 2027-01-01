@@ -464,7 +464,7 @@ end type
 type (individual) :: bob
 integer :: datatype, oldtypes(NV), blockcounts(NV)
 integer(kind=MPI_ADDRESS_KIND) :: offsets(NV)
-integer :: i, myint
+integer :: i, myint, nd, nf, nn, nl
 integer :: status(MPI_Status_size)
 
 if (num_linkage_subunits > m) then
@@ -477,12 +477,22 @@ if (dmutn(1,1,sid) > n .or. fmutn(1,1,sid) > n .or. nmutn(1,1,sid) > n) then
   call exit(1)
 endif
 
+nd = min(n, max_del_mutn_per_indiv/2)
+nf = min(n, max_fav_mutn_per_indiv/2)
+nn = min(n, max_neu_mutn_per_indiv/2)
+nl = num_linkage_subunits
+
 if (sender) then
-  bob%del(:n,:) = dmutn(:n,:,sid)
-  bob%fav(:n,:) = fmutn(:n,:,sid)
-  bob%neu(:n,:) = nmutn(:n,:,sid)
-  bob%lmc(:m,:,:) = lb_mutn_count(:m,:,:,sid)
-  bob%lbf(:m,:) = linkage_block_fitness(:m,:,sid)
+  bob%del = 0
+  bob%fav = 0
+  bob%neu = 0
+  bob%lmc = 0
+  bob%lbf = 0
+  bob%del(:nd,:) = dmutn(:nd,:,sid)
+  bob%fav(:nf,:) = fmutn(:nf,:,sid)
+  bob%neu(:nn,:) = nmutn(:nn,:,sid)
+  bob%lmc(:nl,:,:) = lb_mutn_count(:nl,:,:,sid)
+  bob%lbf(:nl,:) = linkage_block_fitness(:nl,:,sid)
 else
   bob%del = 0
   bob%fav = 0
@@ -505,10 +515,9 @@ offsets(1) = 0
 oldtypes = (/mpi_integer, mpi_integer, mpi_integer, mpi_integer, mpi_real8/)
 blockcounts = (/2*n, 2*n, 2*n, 6*m, 2*m/)
 
-! Note: mpi_type_struct is deprecated, should use mpi_type_create_struct
-! instead. However, mpi_type_create_struct crashes for some reason
-!call mpi_type_create_struct(NV, blockcounts, offsets, oldtypes, datatype, ierr)
-call mpi_type_struct(NV, blockcounts, offsets, oldtypes, datatype, ierr)
+! The offsets are of kind MPI_ADDRESS_KIND, as mpi_type_create_struct
+! requires.  (The removed mpi_type_struct took default integers.)
+call mpi_type_create_struct(NV, blockcounts, offsets, oldtypes, datatype, ierr)
 call mpi_type_commit(datatype, ierr)
 
 if (sender) then
@@ -517,13 +526,15 @@ else ! receiver
   call mpi_recv(bob, 1, datatype, other, 0, MYCOMM, status, ierr)
 end if
 
+call mpi_type_free(datatype, ierr)
+
 ! receiver
 if (.not. sender) then
-  dmutn(:n,:,did) = bob%del(:n,:)
-  fmutn(:n,:,did) = bob%fav(:n,:)
-  nmutn(:n,:,did) = bob%neu(:n,:)
-  lb_mutn_count(:m,:,:,did) = bob%lmc(:m,:,:)
-  linkage_block_fitness(:m,:,did) = bob%lbf(:m,:)
+  dmutn(:nd,:,did) = bob%del(:nd,:)
+  fmutn(:nf,:,did) = bob%fav(:nf,:)
+  nmutn(:nn,:,did) = bob%neu(:nn,:)
+  lb_mutn_count(:nl,:,:,did) = bob%lmc(:nl,:,:)
+  linkage_block_fitness(:nl,:,did) = bob%lbf(:nl,:)
 endif
 
 end

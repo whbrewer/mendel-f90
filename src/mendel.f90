@@ -43,6 +43,9 @@ integer :: num_dmutns, num_fmutns, encode_mutn, string(40)
 integer :: OLDGROUP,NEWGROUP,ranks(1),num_tribes_at_start
 integer :: num_demes, other, active_demes(100)
 integer :: fission_count, tribe_state, pop_ceiling
+integer :: num_donors, num_keep, num_pairs
+real    :: alloc_rate, growth_fertility
+logical :: in_growth_phase
 integer, parameter :: ZOMBIE = 0, LIVE = 1
 
 real*8 accum(50), reproductive_advantage_factor
@@ -159,6 +162,15 @@ else
 endif
 
 reproductive_rate_input = reproductive_rate
+in_growth_phase = .false.
+
+if(is_parallel .and. fission_tribes .and. fission_type == 2) then
+   if(iand(num_tribes, num_tribes-1) /= 0) then
+      if(myid == 0) write(0,*) 'ERROR: fission doubling requires the ', &
+         'number of tribes to be a power of two, not ', num_tribes
+      call mpi_myabort()
+   end if
+end if
 
 if(is_parallel .and. tribal_competition) then
    global_run_status = 0
@@ -175,11 +187,13 @@ elseif (pop_growth_model == 3) then
    gr1 = pop_growth_rate
    gr2 = pop_growth_rate2
    reproductive_rate = gr1
-   if (is_parallel .and. fission_tribes) then
-       pop_size_allocation = 1.2*carrying_capacity*reproductive_rate*num_tribes
-   else
-       pop_size_allocation = 1.2*carrying_capacity*reproductive_rate
-   endif
+   ! Size arrays for the largest fertility used at any stage of the run:
+   ! either growth phase (1.5 is hard coded for special feature 1500) or
+   ! the input rate, which applies once the carrying capacity is reached.
+   alloc_rate = max(gr1, gr2, reproductive_rate_input, 1.5)
+   pop_size_allocation = max(1.2*carrying_capacity, 1.2*pop_size)*alloc_rate
+   if (is_parallel .and. fission_tribes) &
+       pop_size_allocation = pop_size_allocation*num_tribes
 else
    pop_size_allocation = pop_size
 endif
@@ -194,7 +208,8 @@ if(tribal_competition) then
    group_heritability = max(1.e-20, group_heritability)
 elseif (pop_growth_model == 3) then
    max_size = int(pop_size_allocation*(1. - fraction_random_death))
-   nmax = 2.*reproductive_rate*(1. - fraction_random_death) + 0.999
+   ! Growth fertility may reach 1.5 times the growth rate (see below).
+   nmax = int(3.*alloc_rate) + 1
 else
    max_size = int(1.1*reproductive_rate*pop_size_allocation &
                      *(1. - fraction_random_death))
@@ -269,7 +284,11 @@ else
    current_pop_size = bottleneck_pop_size
 end if
 
-! Setup cyclic bottlenecking
+! Setup cyclic bottlenecking.  The modulo is given a harmless value here
+! because Fortran may evaluate mod(gen,bottleneck_modulo) even when
+! cyclic_bottlenecking is false.
+
+bottleneck_modulo = 1
 
 if(bottleneck_yes.and.bottleneck_generation < 0) then
    if(num_bottleneck_generations >= abs(bottleneck_generation))   &
@@ -429,6 +448,16 @@ do gen=gen_0+1,gen_0+num_generations
 
    num_offspring    = 2.d0*reproductive_rate*fertility_factor
 
+   ! While the population is growing, produce just enough offspring to
+   ! reach the target pop_size, so that selection is effectively off.
+   ! The 1.5 limit covers the unpaired parent when the count is odd.
+   if(pop_growth_model == 3 .and. in_growth_phase) then
+      num_pairs = max(1, current_pop_size/2)
+      growth_fertility = min(real(pop_size)/(2.*num_pairs), &
+                             1.5*reproductive_rate)
+      num_offspring = 2.d0*growth_fertility*fertility_factor
+   end if
+
    if(mod(gen - gen_0, 10) == 1 .or. gen - gen_0 <= 10) then
       cumulative_offspring = 0
       new_mutn_count       = 0
@@ -559,6 +588,11 @@ do gen=gen_0+1,gen_0+num_generations
       k = real(global_pop_size - current_pop_size)*0.1 + 0.9
       current_pop_size = current_pop_size + k
    end if
+
+   ! Up to here current_pop_size is the number of parents.  In a growing
+   ! population more offspring than that must survive, up to pop_size.
+   if(pop_growth_model > 0 .and. .not.bottleneck_yes .and. &
+      .not.tribal_competition) current_pop_size = pop_size
 
    current_pop_size = min(current_pop_size, offspring_count)
    !print *, '***',current_pop_size, offspring_count, pop_size
@@ -929,14 +963,19 @@ do gen=gen_0+1,gen_0+num_generations
 
    ! For dynamic population sizes compute new pop_size
 
+   ! NOTE: pop_size is the target size of the NEXT generation.  The number
+   ! of parents, current_pop_size, must not be raised to match it: slots
+   ! beyond the survivors hold culled offspring and stale duplicates.
+
    if(pop_growth_model > 0) then
+      in_growth_phase = .false.
       if(pop_growth_model == 1) then ! exponential growth
          pop_size = ceiling(pop_growth_rate*pop_size)
-         current_pop_size = pop_size
+         current_pop_size = min(current_pop_size, pop_size)
       else if (pop_growth_model == 2) then ! carrying capacity model
          pop_size = ceiling(pop_size*(1. + pop_growth_rate* &
                     (1. - pop_size/carrying_capacity)))
-         current_pop_size = pop_size
+         current_pop_size = min(current_pop_size, pop_size)
       else if (pop_growth_model == 3) then ! Founder effects
          if (fission_tribes .and. gen < fission_threshold) then
             pop_ceiling = carrying_capacity*num_tribes
@@ -946,17 +985,19 @@ do gen=gen_0+1,gen_0+num_generations
          if (gen < bottleneck_generation .and. pop_size < pop_ceiling) then
             pop_size = min(ceiling(gr1*pop_size), pop_ceiling)
             reproductive_rate = gr1
+            in_growth_phase = .true.
          else if (gen == bottleneck_generation) then
             pop_size = bottleneck_pop_size
          else if (gen > bottleneck_generation .and. pop_size < pop_ceiling) then
             if (special_feature_code == 1500 .and. gen == 15) gr2 = 1.5
             pop_size = min(ceiling(gr2*pop_size), pop_ceiling)
             reproductive_rate = gr2
+            in_growth_phase = .true.
          else
             pop_size = pop_ceiling
             reproductive_rate = reproductive_rate_input
          end if
-         current_pop_size = pop_size
+         current_pop_size = min(current_pop_size, pop_size)
          ! START_MPI
          ! fission doubling
          if (fission_tribes .and. fission_type == 2) then
@@ -973,13 +1014,20 @@ do gen=gen_0+1,gen_0+num_generations
                  ! current_pop_size/2 and current_pop_size and use them to create
                  ! a new population
                  if (myid < num_demes*2) tribe_state = LIVE
-                 current_pop_size = pop_size/2
+                 pop_size = pop_size/2
 
                  if (tribe_state == LIVE) then
                     other = mod(myid + num_demes, 2*num_demes)
 
-                    ! clear buffers of receiving tribes
-                    if (myid > other) then
+                    ! The sender decides how many of its survivors leave
+                    ! (the last half), and tells its partner.
+                    if (myid < other) then
+                        num_donors = current_pop_size/2
+                        num_keep   = current_pop_size - num_donors
+                        call mpi_send_int(num_donors,other,msg_num,ierr)
+                    else
+                        call mpi_recv_int(num_donors,other,msg_num,ierr)
+                        num_keep = num_donors
                         dmutn = 0
                         fmutn = 0
                         nmutn = 0
@@ -987,16 +1035,21 @@ do gen=gen_0+1,gen_0+num_generations
                         linkage_block_fitness = 0
                     endif
 
-                    do k = 1, current_pop_size
-                       i = k + current_pop_size
+                    do k = 1, num_donors
+                       i = num_keep + k
                        j = k
                        ! we define sender if myid < other, and receiver otherwise
                        call migrate_individual(other, i, j, dmutn, fmutn, nmutn,  &
                                 lb_mutn_count, linkage_block_fitness, myid < other)
                     end do
+                    current_pop_size = num_keep
                  end if
+
+                 ! All live tribes descend from tribe 0, so they share its
+                 ! table of initial contrasting allele effects.
+                 call mpi_bcast(initial_allele_effects,num_linkage_subunits, &
+                                mpi_real,0,mycomm,ierr)
                  fission_count = fission_count + 1
-                 pop_size = current_pop_size
                  num_demes = num_demes*2
                  active_demes(1) = num_demes
                  do i = 1, num_demes
@@ -1017,7 +1070,7 @@ do gen=gen_0+1,gen_0+num_generations
            print *, 'ERROR: INCREASE REPRODUCTION RATE'
            stop
         end if
-        current_pop_size = pop_size
+        current_pop_size = min(current_pop_size, pop_size)
       else
          write(0,*) 'ERROR: pop_growth_model ', pop_growth_model, &
                     'not supported'
@@ -1042,12 +1095,21 @@ do gen=gen_0+1,gen_0+num_generations
           print *, 'myid:', myid, 'carrying_capacity:', carrying_capacity
        end if
 
-       current_pop_size = int(pop_size/num_tribes)
+       ! Divide the survivors of tribe 0 evenly; it keeps any remainder.
+       num_donors = current_pop_size/num_tribes
+       call mpi_mybcasti(num_donors,1)
+       if (num_donors < 2) then
+          if (myid == 0) write(0,*) 'ERROR: too few individuals to split ', &
+             'into ', num_tribes, ' tribes at generation ', gen
+          call mpi_myabort()
+       end if
+       num_keep = current_pop_size - num_donors*(num_tribes-1)
+
        if (myid == 0) then
           print *
           print *, ">>>>>>>>>>>> RADIAL DIVERGENCE EVENT <<<<<<<<<<<<"
           print *, "gen", gen, "splitting into", num_tribes, &
-                   "demes, each w/ pop size:", current_pop_size
+                   "demes, each w/ pop size:", num_donors
           print *
        end if
 
@@ -1060,20 +1122,23 @@ do gen=gen_0+1,gen_0+num_generations
            linkage_block_fitness = 0
        endif
 
-       do k = 1, current_pop_size
+       do k = 1, num_donors
           if (myid == 0) then ! sender
              do other = 1, num_tribes-1 ! send to every other tribe
-                i = current_pop_size*other + k
+                i = num_keep + num_donors*(other-1) + k
                 call migrate_individual(other, i, k, dmutn, fmutn, nmutn,  &
                      lb_mutn_count, linkage_block_fitness, .true.)
              end do
           else ! receive from tribe 0
-             i = current_pop_size*myid + k
-             call migrate_individual(0, i, k, dmutn, fmutn, nmutn,  &
+             call migrate_individual(0, k, k, dmutn, fmutn, nmutn,  &
                   lb_mutn_count, linkage_block_fitness, .false.)
           endif
        end do
-       pop_size = current_pop_size*gr2
+       call mpi_bcast(initial_allele_effects,num_linkage_subunits, &
+                      mpi_real,0,mycomm,ierr)
+       current_pop_size = num_donors
+       if (myid == 0) current_pop_size = num_keep
+       pop_size = max(2, pop_size/num_tribes)
        tribe_state = LIVE
    endif
 
