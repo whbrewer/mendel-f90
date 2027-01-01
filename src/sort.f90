@@ -77,6 +77,10 @@ implicit none
 real*8 a(*), ra
 integer i, ir, j, l, n
 
+! An array of length 0 or 1 is already sorted; returning here also
+! avoids an out-of-bounds access (a(0)) in the heap logic below.
+if(n < 2) return
+
 l  = n/2 + 1
 ir = n
 

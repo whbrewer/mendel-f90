@@ -1200,7 +1200,7 @@ if(polygenic_beneficials) then
       write(i,*)
       write(i,'(a,a,f7.2)') 'Percentage of instances lost to drift within ',  &
             'the generation in which it occurred:',  &
-            real(poly_not_selected)/num_polys_cumulative*100.
+            real(poly_not_selected)/max(1,num_polys_cumulative)*100.
       write(i,*)
       if(polygenic_fixed) then
          write(i,*) '# fixed polygenic id:', poly_fixed_fmutn
