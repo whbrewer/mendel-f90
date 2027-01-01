@@ -7,6 +7,9 @@
    individuals as parents retains about 0.32.
 2. Fission doubling and radial divergence with 8 tribes: no crash, no meltdown,
    and every tribe reaches its carrying capacity.
+3. Inheritance: after a split, daughter tribes carry the parent's alleles.
+4. Tribal competition: a dead tribe is refilled with healthy survivors.
+5. Starting favorable mutations are added; exponential growth runs.
 
 Usage: test_growth_fission.py [path/to/mendel]
 """
@@ -27,15 +30,16 @@ def namelist(**kw):
     return text
 
 
-def run(text, ranks=1):
+def run(text, ranks=1, allow_death=False):
     d = tempfile.mkdtemp(prefix='mendel_')
     open(d + '/mendel.in', 'w').write(text)
     cmd = [EXE, '-f', 'mendel.in']
     if ranks > 1:
         cmd = ['mpirun', '--oversubscribe', '-np', str(ranks)] + cmd
-    p = subprocess.run(cmd, cwd=d, capture_output=True, text=True, timeout=120)
+    p = subprocess.run(cmd, cwd=d, capture_output=True, text=True, timeout=40)
     out = p.stdout + p.stderr
-    bad = [w for w in ('MELTDOWN', 'OUT OF MEMORY', 'MPI_ERR', 'runtime error') if w in out]
+    open(d + '/log', 'w').write(out)
+    bad = [w for w in (() if allow_death else ('MELTDOWN',)) + ('OUT OF MEMORY', 'MPI_ERR', 'runtime error') if w in out]
     assert p.returncode == 0 and not bad, f'exit {p.returncode} {bad} in {d}'
     return d
 
@@ -71,6 +75,60 @@ print(f'diversity retained: {mean:.4f} (expected {EXPECTED} +/- {TOLERANCE})')
 assert abs(mean - EXPECTED) < TOLERANCE, 'growth model does not match theory'
 print('fission doubling sizes:', fission(2, 200, 1, 2, 500))
 print('radial divergence sizes:', fission(3, 15, 8, 6, 500))
+
+def allele_freqs(d, tribe):
+    return [float(r[2]) for r in rows(f'{d}/x01e36.{tribe:03d}.ica')]
+
+
+def inheritance(name, kind, threshold, split_gen):
+    """Daughter tribes must carry the parent tribe's alleles.  Compare tribe 1
+    just before the split with all 8 tribes just after it."""
+    common = dict(is_parallel='T', fission_tribes='T', fission_type=kind, fission_threshold=threshold,
+                  bottleneck_generation=5, bottleneck_pop_size=6, carrying_capacity=800,
+                  max_total_fitness_increase=0.001, recombination_model=3, haploid_chromosome_number=500)
+    parent = allele_freqs(run(namelist(num_generations=split_gen - 1, **common), ranks=8), 1)
+    d = run(namelist(num_generations=split_gen + 3, **common), ranks=8)
+    tribes = [allele_freqs(d, t) for t in range(1, 9)]
+    gone = [i for i, p in enumerate(parent) if p in (0.0, 1.0)]
+    assert len(gone) > 50, 'too few lost or fixed alleles to test with'
+    for n, f in enumerate(tribes, 1):
+        assert all(f[i] == parent[i] for i in gone), f'{name}: tribe {n} has alleles its parent lacked'
+    pooled = [statistics.mean(f[i] for f in tribes) for i in range(len(parent))]
+    shift = statistics.mean(abs(a - b) for a, b in zip(pooled, parent))
+    spread = statistics.mean(statistics.pstdev([f[i] for f in tribes]) for i in range(len(parent)))
+    print(f'{name}: {len(gone)} lost/fixed alleles all inherited; '
+          f'mean pooled shift {shift:.3f}, spread between tribes {spread:.3f}')
+    assert shift < 0.03 and spread > 0.005
+
+
+inheritance('doubling inheritance', 2, 100, 11)
+inheritance('radial inheritance', 3, 12, 12)
+
+
+def refill(seed):
+    """Two competing tribes: when one dies, half the survivors replace it."""
+    d = run(namelist(is_parallel='T', tribal_competition='T', fission_tribes='T', fission_type=1,
+                     pop_growth_model=0, bottleneck_generation=0, num_contrasting_alleles=0,
+                     pop_size=60, mutn_rate=20.0, num_generations=60, extinction_threshold=0.3,
+                     tc_scaling_factor=2.0, group_heritability=0.2, random_number_seed=seed),
+            ranks=2, allow_death=True)
+    log = open(d + '/log').read()
+    m = re.search(r'migrating +(\d+) +from tribe +(\d+) +to +(\d+)', log)
+    if not m:
+        return None                        # both tribes died together
+    loser, winner = rows(f'{d}/x01e36.00{m[3]}.hst'), rows(f'{d}/x01e36.00{m[2]}.hst')
+    gen = int(re.search(r'SHUTDOWN TRIBE +' + m[3] + r' +DUE TO [A-Z ]+AT GEN: +(\d+)', log)[1])
+    after = [[float(r[1]) for r in t if int(r[0]) == gen + 1] for t in (loser, winner)]
+    if not all(after):
+        return None
+    assert abs(after[0][-1] - after[1][-1]) < 0.1, (seed, gen, after, d)
+    return after[0][-1], after[1][-1]
+
+
+with ThreadPoolExecutor(5) as ex:
+    pairs = [p for p in ex.map(refill, range(1, 6)) if p]
+assert len(pairs) >= 3, pairs
+print('refilled tribe vs winner, fitness next generation:', ' '.join('%.3f/%.3f' % p for p in pairs))
 
 # Starting favorable mutations are really added, and exponential growth runs.
 d = run(namelist(num_initial_fav_mutn=200, bottleneck_generation=0, pop_growth_model=0, pop_size=100,

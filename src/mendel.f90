@@ -731,64 +731,49 @@ do gen=gen_0+1,gen_0+num_generations
                ! surviving tribe into two and send half of its population
                ! to the tribe that went extinct
 
+               ! If both tribes die in the same generation, no one is left.
+               if (run_status < 0 .and. other_run_status < 0) goto 20
+
                if (run_status < 0 .or. other_run_status < 0 ) then
 
-                   if(myid==0) then
-                       write(6,*) myid,'competing pop sizes:', pop_size_array
-                       pop_size_winner = maxval(pop_size_array)
-                       pop_size_loser = minval(pop_size_array)
-                       id_winner = maxloc(pop_size_array,1) - 1
-                       call mpi_send_int(pop_size_winner,1-myid,msg_num,ierr)
-                       call mpi_send_int(pop_size_loser,1-myid,msg_num,ierr)
-                       call mpi_send_int(id_winner,1-myid,msg_num,ierr)
-                   else
-                       call mpi_recv_int(pop_size_winner,1-myid,msg_num,ierr)
-                       call mpi_recv_int(pop_size_loser,1-myid,msg_num,ierr)
-                       call mpi_recv_int(id_winner,1-myid,msg_num,ierr)
-                   end if
-                   winner = .false.
+                   winner = other_run_status < 0
+                   other  = 1 - myid
 
-                   if(run_status < 0) then ! dying tribe
-                       run_status = 0 ! resurrect tribe - reset the status as ok
-                       is_parallel = .true.
-                       call mpi_recv_int(current_pop_size,1-myid,msg_num,ierr)
-                       call mpi_recv_int(num_migrate,1-myid,msg_num,ierr)
-                   else ! winning tribe... send half of its pop size to dying tribe
-                       winner = .true.
+                   if (winner) then
                        write(6,*)'<font color=red>*** FISSION TRIBE ***</font>', myid
-                       other_run_status = 0
-                       num_migrate = (pop_size_winner - pop_size_loser)/2
-                       current_pop_size = (pop_size_winner + pop_size_loser)/2
-                       ! if odd, round down half the time and round up half the time
-                       if(mod(current_pop_size,2)==1 .and. randomnum(1).gt.0.5) then
-                           num_migrate = num_migrate+1
-                           current_pop_size = current_pop_size + 1
-                       end if
-                       call mpi_send_int(current_pop_size,1-myid,msg_num,ierr)
-                       call mpi_send_int(num_migrate,1-myid,msg_num,ierr)
-                       write(6,*) 'migrating half the tribe from',myid+1,' to ',2-myid
-                   end if
-
-                   ! clear buffers of receiving tribes
-                   if (.not.winner) then
+                       ! send the last half of the survivors
+                       num_donors = current_pop_size/2
+                       num_keep   = current_pop_size - num_donors
+                       call mpi_send_int(num_donors,other,msg_num,ierr)
+                       write(6,*) 'migrating', num_donors, ' from tribe', &
+                                  myid+1, ' to ', other+1
+                   else
+                       call mpi_recv_int(num_donors,other,msg_num,ierr)
+                       num_keep = num_donors
+                       ! The dead tribe is replaced entirely, from slot 1.
                        dmutn = 0
                        fmutn = 0
                        nmutn = 0
                        lb_mutn_count = 0
                        linkage_block_fitness = 0
-                   endif
+                   end if
+                   msg_num = msg_num + 1
 
-                   ! now migrate half the population
-                   do k = 1, num_migrate
-                       i = pop_size_winner-num_migrate + k
-                       j = pop_size_loser + k
-                       !if(myid.eq.0) write(*,*) 'migrating: ',i, 'to:',j
-                       id_loser = 1 - id_winner
-                       ! here the myid == winner returns a logical indicating if this
-                       ! is sender or receiver
-                       call migrate_individual(1-myid, i, j, dmutn, fmutn, nmutn, &
-                       lb_mutn_count, linkage_block_fitness, myid == id_winner)
+                   do k = 1, num_donors
+                       call migrate_individual(other, num_keep+k, k, dmutn, fmutn, &
+                            nmutn, lb_mutn_count, linkage_block_fitness, winner)
                    end do
+
+                   ! Both tribes now carry the winner's designed alleles.
+                   id_winner = myid
+                   if (.not.winner) id_winner = other
+                   call mpi_bcast(initial_allele_effects,num_linkage_subunits, &
+                                  mpi_real,id_winner,mycomm,ierr)
+
+                   current_pop_size = num_keep
+                   run_status = 0
+                   other_run_status = 0
+                   is_parallel = .true.
 
                end if
 
