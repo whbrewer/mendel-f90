@@ -164,7 +164,8 @@ endif
 reproductive_rate_input = reproductive_rate
 in_growth_phase = .false.
 
-if(is_parallel .and. fission_tribes .and. fission_type == 2) then
+if(is_parallel .and. fission_tribes .and. fission_type == 2 .and. &
+   pop_growth_model == 3) then
    if(iand(num_tribes, num_tribes-1) /= 0) then
       if(myid == 0) write(0,*) 'ERROR: fission doubling requires the ', &
          'number of tribes to be a power of two, not ', num_tribes
