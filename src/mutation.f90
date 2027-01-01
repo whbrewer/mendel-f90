@@ -147,37 +147,35 @@ end if
 
 end subroutine mutation
 
-subroutine favorable_mutn(fmutn,lb_mutn_count,linkage_block_fitness,uid, &
-                          effect,mutn_indx)
+subroutine favorable_mutn(fmutn,lb_mutn_count,linkage_block_fitness)
 
 ! This routine generates a random mutation in a randomly chosen
 ! linkage block with a randomly chosen haploid identity in a
 ! randomly chosen individual in the population and modifies the
 ! linkage block fitness to reflect the resulting fitness change.
+!
+! NOTE: This is a bare (non-module) procedure called from the main
+! program with no explicit interface, so OPTIONAL dummy arguments
+! cannot be used safely here -- present() would read past the actual
+! argument list and crash.  The former uid/effect/mutn_indx optional
+! arguments were never supplied by any caller and have been removed.
 
 use inputs
 use random_pkg
 include 'common.h'
 
-integer, intent(in),  optional :: uid
-integer, intent(out), optional :: mutn_indx
-real,    intent(in),  optional :: effect
 integer fmutn(max_fav_mutn_per_indiv/2,2,*)
 integer lb_mutn_count(num_linkage_subunits,2,3,*)
 real*8 linkage_block_fitness(num_linkage_subunits,2,*)
 real*8 fitness_gain
 real*8 w, x
-integer id, lb, hap_id, mutn, num_mutn, j
+integer id, lb, hap_id, mutn, num_mutn, j, mi
 
-! Specify the new random favorable mutation. 
+! Specify the new random favorable mutation.
 
 ! Generate the index of the random individual.
 
-if(uid > 0) then
-   id = uid ! mainly for polygenic beneficials
-else
-   id = min(current_pop_size, 1 + int(current_pop_size*randomnum(1)))
-endif
+id = min(current_pop_size, 1 + int(current_pop_size*randomnum(1)))
 
 ! Generate the linkage block index.
 
@@ -200,14 +198,15 @@ else
 end if
 
 ! Add an offset to assign it to the appropriate linkage block.
+! mi is the local mutation index for this favorable mutation.
 
-mutn_indx = mutn + (lb - 1)*lb_modulo 
+mi = mutn + (lb - 1)*lb_modulo
 
 ! Specify whether the mutation is dominant or recessive.
-! (Recessives have a negative mutation index.) 
+! (Recessives have a negative mutation index.)
 
 if(fraction_recessive > 0.) then
-  if(randomnum(1) < fraction_recessive) mutn_indx = -mutn_indx
+  if(randomnum(1) < fraction_recessive) mi = -mi
 end if
 
 ! Increment the favorable mutation count for the appropriate
@@ -236,17 +235,13 @@ end if
 !
 !   f = 1. + uniform_fitness_effect_fav
 
-if(effect > 0) then ! case of polygenic_beneficials with fixed effect
-   fitness_gain = effect
-else
-   if(fitness_distrib_type == 1) then ! Natural distribution
-      fitness_gain = max_fav_fitness_gain &
-                    *dexp(-alpha_fav*(dble(mutn)*fav_scale)**gamma_fav)
-   else if (fitness_distrib_type == 2) then ! All mutn neutral
-      fitness_gain = 0
-   else ! All mutations have equal effect
-      fitness_gain = uniform_fitness_effect_fav
-   end if
+if(fitness_distrib_type == 1) then ! Natural distribution
+   fitness_gain = max_fav_fitness_gain &
+                 *dexp(-alpha_fav*(dble(mutn)*fav_scale)**gamma_fav)
+else if (fitness_distrib_type == 2) then ! All mutn neutral
+   fitness_gain = 0
+else ! All mutations have equal effect
+   fitness_gain = uniform_fitness_effect_fav
 end if
 
 ! Track this mutation if its fitness gain exceeds the value of
@@ -273,13 +268,13 @@ if(fitness_gain > tracking_threshold) then
 
    j = num_mutn
 
-   do while(abs(fmutn(j,hap_id,id)) > abs(mutn_indx) &
+   do while(abs(fmutn(j,hap_id,id)) > abs(mi) &
                .and. j > 1)
       fmutn(j+1,hap_id,id) = fmutn(j,hap_id,id)
       j = j - 1
    end do
 
-   fmutn(j+1,hap_id,id) = mutn_indx
+   fmutn(j+1,hap_id,id) = mi
 
 end if
 
@@ -290,7 +285,7 @@ end if
 ! The full fitness gain is realized only when a mutation occurs 
 ! in both instances of its linkage block, that is, is homozygous.
 
-if(mutn_indx < 0) then
+if(mi < 0) then
    fitness_gain = recessive_hetero_expression*fitness_gain
 else
    fitness_gain =  dominant_hetero_expression*fitness_gain
@@ -300,7 +295,7 @@ w = multiplicative_weighting
 
 if(verbosity >= 2) then
    write(6,'(a,i12,a,e22.15,a,e22.15,a,e22.15)') &
-      'FORWARD  fav mutn=', mutn_indx, ' fitness=', fitness_gain, &
+      'FORWARD  fav mutn=', mi, ' fitness=', fitness_gain, &
       ' lb_before=', linkage_block_fitness(lb,hap_id,id), &
       ' lb_after=', &
       (linkage_block_fitness(lb,hap_id,id) + (1.-w)*fitness_gain) &

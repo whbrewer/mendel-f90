@@ -243,8 +243,10 @@ if(offspring_count < current_pop_size) then
          empty = empty + 1
       end do
       
-      do while(replace <= current_pop_size .and. &
-           .not.replaced_by_offspring(replace))
+      ! Two separate tests: Fortran may evaluate both sides of .and.,
+      ! which would read element 0.
+      do while(replace >= 1)
+         if(replaced_by_offspring(replace)) exit
          replace = replace - 1
       end do
       

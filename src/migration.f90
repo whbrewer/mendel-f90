@@ -464,7 +464,7 @@ end type
 type (individual) :: bob
 integer :: datatype, oldtypes(NV), blockcounts(NV)
 integer(kind=MPI_ADDRESS_KIND) :: offsets(NV)
-integer :: i, myint
+integer :: i, myint, nd, nf, nn, nl
 integer :: status(MPI_Status_size)
 
 if (num_linkage_subunits > m) then
@@ -477,12 +477,22 @@ if (dmutn(1,1,sid) > n .or. fmutn(1,1,sid) > n .or. nmutn(1,1,sid) > n) then
   call exit(1)
 endif
 
+nd = min(n, max_del_mutn_per_indiv/2)
+nf = min(n, max_fav_mutn_per_indiv/2)
+nn = min(n, max_neu_mutn_per_indiv/2)
+nl = num_linkage_subunits
+
 if (sender) then
-  bob%del(:n,:) = dmutn(:n,:,sid)
-  bob%fav(:n,:) = fmutn(:n,:,sid)
-  bob%neu(:n,:) = nmutn(:n,:,sid)
-  bob%lmc(:m,:,:) = lb_mutn_count(:m,:,:,sid)
-  bob%lbf(:m,:) = linkage_block_fitness(:m,:,sid)
+  bob%del = 0
+  bob%fav = 0
+  bob%neu = 0
+  bob%lmc = 0
+  bob%lbf = 0
+  bob%del(:nd,:) = dmutn(:nd,:,sid)
+  bob%fav(:nf,:) = fmutn(:nf,:,sid)
+  bob%neu(:nn,:) = nmutn(:nn,:,sid)
+  bob%lmc(:nl,:,:) = lb_mutn_count(:nl,:,:,sid)
+  bob%lbf(:nl,:) = linkage_block_fitness(:nl,:,sid)
 else
   bob%del = 0
   bob%fav = 0
@@ -505,10 +515,9 @@ offsets(1) = 0
 oldtypes = (/mpi_integer, mpi_integer, mpi_integer, mpi_integer, mpi_real8/)
 blockcounts = (/2*n, 2*n, 2*n, 6*m, 2*m/)
 
-! Note: mpi_type_struct is deprecated, should use mpi_type_create_struct
-! instead. However, mpi_type_create_struct crashes for some reason
-!call mpi_type_create_struct(NV, blockcounts, offsets, oldtypes, datatype, ierr)
-call mpi_type_struct(NV, blockcounts, offsets, oldtypes, datatype, ierr)
+! The offsets are of kind MPI_ADDRESS_KIND, as mpi_type_create_struct
+! requires.  (The removed mpi_type_struct took default integers.)
+call mpi_type_create_struct(NV, blockcounts, offsets, oldtypes, datatype, ierr)
 call mpi_type_commit(datatype, ierr)
 
 if (sender) then
@@ -517,13 +526,41 @@ else ! receiver
   call mpi_recv(bob, 1, datatype, other, 0, MYCOMM, status, ierr)
 end if
 
+call mpi_type_free(datatype, ierr)
+
 ! receiver
 if (.not. sender) then
-  dmutn(:n,:,did) = bob%del(:n,:)
-  fmutn(:n,:,did) = bob%fav(:n,:)
-  nmutn(:n,:,did) = bob%neu(:n,:)
-  lb_mutn_count(:m,:,:,did) = bob%lmc(:m,:,:)
-  linkage_block_fitness(:m,:,did) = bob%lbf(:m,:)
+  dmutn(:nd,:,did) = bob%del(:nd,:)
+  fmutn(:nf,:,did) = bob%fav(:nf,:)
+  nmutn(:nn,:,did) = bob%neu(:nn,:)
+  lb_mutn_count(:nl,:,:,did) = bob%lmc(:nl,:,:)
+  linkage_block_fitness(:nl,:,did) = bob%lbf(:nl,:)
 endif
 
 end
+
+subroutine shuffle_individuals(n, dmutn, fmutn, nmutn, lb_mutn_count, &
+           linkage_block_fitness)
+! Put individuals 1..n in random order.  Mating leaves siblings in a regular
+! order, so a tribe must be shuffled before it is divided at random.
+use inputs
+use random_pkg
+integer, intent(in) :: n
+integer, intent(inout) :: dmutn(max_del_mutn_per_indiv/2,2,*)
+integer, intent(inout) :: fmutn(max_fav_mutn_per_indiv/2,2,*)
+integer, intent(inout) :: nmutn(max_neu_mutn_per_indiv/2,2,*)
+integer, intent(inout) :: lb_mutn_count(num_linkage_subunits,2,3,*)
+real*8,  intent(inout) :: linkage_block_fitness(num_linkage_subunits,2,*)
+integer :: i, j, d(max_del_mutn_per_indiv/2,2), f(max_fav_mutn_per_indiv/2,2)
+integer :: u(max_neu_mutn_per_indiv/2,2), c(num_linkage_subunits,2,3)
+real*8  :: w(num_linkage_subunits,2)
+do i = n, 2, -1
+   j = min(i, 1 + int(i*randomnum(1)))
+   if (j == i) cycle
+   d = dmutn(:,:,i); dmutn(:,:,i) = dmutn(:,:,j); dmutn(:,:,j) = d
+   f = fmutn(:,:,i); fmutn(:,:,i) = fmutn(:,:,j); fmutn(:,:,j) = f
+   u = nmutn(:,:,i); nmutn(:,:,i) = nmutn(:,:,j); nmutn(:,:,j) = u
+   c = lb_mutn_count(:,:,:,i); lb_mutn_count(:,:,:,i) = lb_mutn_count(:,:,:,j); lb_mutn_count(:,:,:,j) = c
+   w = linkage_block_fitness(:,:,i); linkage_block_fitness(:,:,i) = linkage_block_fitness(:,:,j); linkage_block_fitness(:,:,j) = w
+end do
+end subroutine shuffle_individuals

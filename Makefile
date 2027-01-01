@@ -72,3 +72,7 @@ $(SRC)/migration.o: $(SRC)/common.h $(SRC)/mpi_helpers.o
 $(SRC)/fileio.o: $(SRC)/common.h
 $(SRC)/selection.o: $(SRC)/common.h
 $(SRC)/mpi_helpers.o: $(SRC)/common.h
+
+.PHONY: test-growth
+test-growth: release
+	python3 tests/test_growth_fission.py $(TARGET)
