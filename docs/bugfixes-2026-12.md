@@ -39,6 +39,8 @@ after (10 runs each).
   power-of-two number of tribes.
 - **Tribal competition with fission:** a dead tribe was refilled with empty
   slots ahead of the survivors, so it died again at once and runs could hang.
+- **Tribal competition with three or more tribes:** runs in which no tribe died
+  crashed during cleanup, after results were written.
 - **Favorable mutations:** `favorable_mutn` read arguments that were never passed.
 - **Growth model 1:** stopped almost at once with an out-of-memory message.
 - **Growth model 3:** arrays could be too small for the fertility used.

@@ -132,6 +132,8 @@ if(is_parallel) then
 ! remember the original state.
   am_parallel = .true.
   num_tribes_at_start = num_tribes
+  oldgroup = MPI_GROUP_NULL ! set only if a tribe dies
+  newgroup = MPI_GROUP_NULL
   ! for fission_tribes
   num_demes = 1
   active_demes = 0 ! iniitialize all values to zero
@@ -1288,8 +1290,8 @@ end if
 if(am_parallel.and.tribal_competition) then
    call mpi_mybarrier()
    if(num_tribes_at_start > 2) then
-      call MPI_GROUP_FREE(OLDGROUP,ierr)
-      call MPI_GROUP_FREE(NEWGROUP,ierr)
+      if(oldgroup /= MPI_GROUP_NULL) call MPI_GROUP_FREE(OLDGROUP,ierr)
+      if(newgroup /= MPI_GROUP_NULL) call MPI_GROUP_FREE(NEWGROUP,ierr)
    end if
    call MPI_COMM_FREE(MYCOMM,ierr)
    call mpi_myfinalize(ierr)

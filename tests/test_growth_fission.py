@@ -130,6 +130,11 @@ with ThreadPoolExecutor(5) as ex:
 assert len(pairs) >= 3, pairs
 print('refilled tribe vs winner, fitness next generation:', ' '.join('%.3f/%.3f' % p for p in pairs))
 
+# Three competing tribes, none of which dies, must shut down cleanly.
+run(namelist(is_parallel='T', tribal_competition='T', pop_growth_model=0, bottleneck_generation=0,
+             num_contrasting_alleles=0, pop_size=100, mutn_rate=10.0, num_generations=10), ranks=3)
+print('three-tribe competition: clean exit')
+
 # Starting favorable mutations are really added, and exponential growth runs.
 d = run(namelist(num_initial_fav_mutn=200, bottleneck_generation=0, pop_growth_model=0, pop_size=100,
                  num_contrasting_alleles=0, num_generations=3))
