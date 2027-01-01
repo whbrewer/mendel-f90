@@ -744,7 +744,9 @@ do gen=gen_0+1,gen_0+num_generations
 
                    if (winner) then
                        write(6,*)'<font color=red>*** FISSION TRIBE ***</font>', myid
-                       ! send the last half of the survivors
+                       ! send half of the survivors, chosen at random
+                       call shuffle_individuals(current_pop_size, dmutn, fmutn, &
+                            nmutn, lb_mutn_count, linkage_block_fitness)
                        num_donors = current_pop_size/2
                        num_keep   = current_pop_size - num_donors
                        call mpi_send_int(num_donors,other,msg_num,ierr)
