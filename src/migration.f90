@@ -538,3 +538,29 @@ if (.not. sender) then
 endif
 
 end
+
+subroutine shuffle_individuals(n, dmutn, fmutn, nmutn, lb_mutn_count, &
+           linkage_block_fitness)
+! Put individuals 1..n in random order.  Mating leaves siblings in a regular
+! order, so a tribe must be shuffled before it is divided at random.
+use inputs
+use random_pkg
+integer, intent(in) :: n
+integer, intent(inout) :: dmutn(max_del_mutn_per_indiv/2,2,*)
+integer, intent(inout) :: fmutn(max_fav_mutn_per_indiv/2,2,*)
+integer, intent(inout) :: nmutn(max_neu_mutn_per_indiv/2,2,*)
+integer, intent(inout) :: lb_mutn_count(num_linkage_subunits,2,3,*)
+real*8,  intent(inout) :: linkage_block_fitness(num_linkage_subunits,2,*)
+integer :: i, j, d(max_del_mutn_per_indiv/2,2), f(max_fav_mutn_per_indiv/2,2)
+integer :: u(max_neu_mutn_per_indiv/2,2), c(num_linkage_subunits,2,3)
+real*8  :: w(num_linkage_subunits,2)
+do i = n, 2, -1
+   j = min(i, 1 + int(i*randomnum(1)))
+   if (j == i) cycle
+   d = dmutn(:,:,i); dmutn(:,:,i) = dmutn(:,:,j); dmutn(:,:,j) = d
+   f = fmutn(:,:,i); fmutn(:,:,i) = fmutn(:,:,j); fmutn(:,:,j) = f
+   u = nmutn(:,:,i); nmutn(:,:,i) = nmutn(:,:,j); nmutn(:,:,j) = u
+   c = lb_mutn_count(:,:,:,i); lb_mutn_count(:,:,:,i) = lb_mutn_count(:,:,:,j); lb_mutn_count(:,:,:,j) = c
+   w = linkage_block_fitness(:,:,i); linkage_block_fitness(:,:,i) = linkage_block_fitness(:,:,j); linkage_block_fitness(:,:,j) = w
+end do
+end subroutine shuffle_individuals

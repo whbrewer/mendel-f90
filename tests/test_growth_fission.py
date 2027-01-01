@@ -101,8 +101,28 @@ def inheritance(name, kind, threshold, split_gen):
     assert shift < 0.03 and spread > 0.005
 
 
-inheritance('doubling inheritance', 2, 100, 11)
+inheritance('doubling inheritance', 2, 100, 10)   # the first split ends generation 10
 inheritance('radial inheritance', 3, 12, 12)
+
+
+def spread_after_split(seed):
+    """Fst among 8 tribes of 96 one generation after three rounds of doubling."""
+    d = run(namelist(is_parallel='T', fission_tribes='T', fission_type=2, fission_threshold=95,
+                     carrying_capacity=100, bottleneck_generation=5, bottleneck_pop_size=6,
+                     max_total_fitness_increase=0.001, recombination_model=3, haploid_chromosome_number=500,
+                     random_number_seed=seed, num_generations=13), ranks=8)
+    tribes = [allele_freqs(d, t) for t in range(1, 9)]
+    hs = statistics.mean(2 * p * (1 - p) for f in tribes for p in f)
+    ht = statistics.mean(2 * p * (1 - p) for p in (statistics.mean(c) for c in zip(*tribes)))
+    return 1 - hs / ht
+
+
+# People must be assigned to daughter tribes at random.  Dividing every family
+# evenly between them, as an unshuffled split does, gives a clearly lower Fst.
+with ThreadPoolExecutor(3) as ex:
+    fst = list(ex.map(spread_after_split, (101 * s for s in range(1, 25))))
+print(f'Fst after three doublings: {statistics.mean(fst):.4f} (expected 0.0442)')
+assert abs(statistics.mean(fst) - 0.0442) < 0.005, 'split is not random'
 
 
 def refill(seed):

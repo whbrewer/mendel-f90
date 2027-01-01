@@ -1022,6 +1022,8 @@ do gen=gen_0+1,gen_0+num_generations
                     ! (the last half), and tells its partner.
                     if (myid < other) then
                         num_donors = current_pop_size/2
+                        call shuffle_individuals(current_pop_size, dmutn, fmutn, nmutn, &
+                             lb_mutn_count, linkage_block_fitness)
                         num_keep   = current_pop_size - num_donors
                         call mpi_send_int(num_donors,other,msg_num,ierr)
                     else
@@ -1120,6 +1122,9 @@ do gen=gen_0+1,gen_0+num_generations
            lb_mutn_count = 0
            linkage_block_fitness = 0
        endif
+
+       if (myid == 0) call shuffle_individuals(current_pop_size, dmutn, fmutn, nmutn, &
+                             lb_mutn_count, linkage_block_fitness)
 
        do k = 1, num_donors
           if (myid == 0) then ! sender
