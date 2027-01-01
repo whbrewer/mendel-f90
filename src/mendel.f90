@@ -591,8 +591,11 @@ do gen=gen_0+1,gen_0+num_generations
 
    ! Up to here current_pop_size is the number of parents.  In a growing
    ! population more offspring than that must survive, up to pop_size.
-   if(pop_growth_model > 0 .and. .not.bottleneck_yes .and. &
-      .not.tribal_competition) current_pop_size = pop_size
+   ! (Growth model 3 schedules its own bottleneck, so bottleneck_yes does
+   ! not matter there; otherwise routine selection handles the recovery.)
+   if(pop_growth_model > 0 .and. .not.tribal_competition .and. &
+      (pop_growth_model == 3 .or. .not.bottleneck_yes)) &
+      current_pop_size = pop_size
 
    current_pop_size = min(current_pop_size, offspring_count)
    !print *, '***',current_pop_size, offspring_count, pop_size

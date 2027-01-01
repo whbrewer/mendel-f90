@@ -45,7 +45,9 @@ def rows(path):
 
 
 def heterozygosity(seed):
-    d = run(namelist(random_number_seed=seed, max_total_fitness_increase=0.001,
+    # bottleneck_yes must not change the result in growth model 3.
+    d = run(namelist(bottleneck_yes='T' if seed % 2 else 'F',
+                     random_number_seed=seed, max_total_fitness_increase=0.001,
                      recombination_model=3, haploid_chromosome_number=500))
     p = [float(r[2]) for r in rows(d + '/x01e36.000.ica')]
     assert len(p) == 1000, d
