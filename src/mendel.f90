@@ -194,6 +194,10 @@ elseif (pop_growth_model == 3) then
    pop_size_allocation = max(1.2*carrying_capacity, 1.2*pop_size)*alloc_rate
    if (is_parallel .and. fission_tribes) &
        pop_size_allocation = pop_size_allocation*num_tribes
+elseif (pop_growth_model == 1) then
+   ! Exponential growth: allow for the final size, up to carrying_capacity.
+   pop_size_allocation = ceiling(1.1*max(real(pop_size), &
+        min(real(carrying_capacity), pop_size*pop_growth_rate**min(num_generations,1000))))
 else
    pop_size_allocation = pop_size
 endif
@@ -980,7 +984,11 @@ do gen=gen_0+1,gen_0+num_generations
                     (1. - pop_size/carrying_capacity)))
          current_pop_size = min(current_pop_size, pop_size)
       else if (pop_growth_model == 3) then ! Founder effects
-         if (fission_tribes .and. gen < fission_threshold) then
+         ! Radial fission splits at generation fission_threshold, so the single
+         ! tribe may first grow to the total size.  (For fission doubling the
+         ! threshold is a population size, not a generation.)
+         if (fission_tribes .and. fission_type == 3 .and. &
+             gen < fission_threshold) then
             pop_ceiling = carrying_capacity*num_tribes
          else
             pop_ceiling = carrying_capacity

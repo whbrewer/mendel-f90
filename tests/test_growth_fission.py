@@ -60,7 +60,7 @@ def fission(kind, threshold, bottleneck, size, cap):
                      bottleneck_pop_size=size, carrying_capacity=cap, num_generations=30,
                      num_contrasting_alleles=0, mutn_rate=10.0), ranks=8)
     sizes = [int(rows(f'{d}/x01e36.{t:03d}.hst')[-1][6]) for t in range(1, 9)]
-    assert all(s >= 0.98 * cap for s in sizes), sizes
+    assert all(0.98 * cap <= s <= cap for s in sizes), sizes
     return sizes
 
 
@@ -71,4 +71,16 @@ print(f'diversity retained: {mean:.4f} (expected {EXPECTED} +/- {TOLERANCE})')
 assert abs(mean - EXPECTED) < TOLERANCE, 'growth model does not match theory'
 print('fission doubling sizes:', fission(2, 200, 1, 2, 500))
 print('radial divergence sizes:', fission(3, 15, 8, 6, 500))
+
+# Starting favorable mutations are really added, and exponential growth runs.
+d = run(namelist(num_initial_fav_mutn=200, bottleneck_generation=0, pop_growth_model=0, pop_size=100,
+                 num_contrasting_alleles=0, num_generations=3))
+fav = float(rows(d + '/x01e36.000.hst')[0][4])
+print('favorable mutations per person from 200 in 100 people:', fav)
+assert 1.0 < fav < 3.0
+d = run(namelist(pop_growth_model=1, pop_growth_rate=1.1, pop_size=100, num_contrasting_alleles=0,
+                 carrying_capacity=1000, num_generations=20))
+size = int(rows(d + '/x01e36.000.hst')[-1][6])
+print('exponential growth, 100 people for 20 generations:', size)
+assert 550 <= size <= 720
 print('PASS')
